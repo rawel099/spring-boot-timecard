@@ -3,135 +3,119 @@ package com.example.demo;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.time.LocalDateTime;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class TimecardServiceTest {
 
-    private TimecardService timecardService;
+    private TimecardService service;
 
     @BeforeEach
     void setUp() {
-        timecardService = new TimecardService();
+        service = new TimecardService();
     }
 
-    @Test
-    @DisplayName("定時ぴったり（9:00〜18:00、休憩60分）の場合、実働480分・残業0分になること")
-    void testStandardWorkHours() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 0);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 18, 0);
-
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
-
-        assertEquals(LocalDateTime.of(2026, 12, 30, 9, 0), result.getEffectiveStart());
-        assertEquals(LocalDateTime.of(2026, 12, 30, 18, 0), result.getEffectiveEnd());
-        assertEquals(480, result.getActualWorkMinutes());
-        assertEquals(0, result.getOvertimeMinutes());
+    private static LocalDateTime dt(int day, int hour, int minute) {
+        return LocalDateTime.of(2026, 12, day, hour, minute);
     }
 
-    @Test
-    @DisplayName("早出（8:30出勤）の場合、開始時刻は9:00に丸められること")
-    void testEarlyClockInRoundedToStandardStart() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 8, 30);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 18, 0);
-
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
-
-        assertEquals(LocalDateTime.of(2026, 12, 30, 9, 0), result.getEffectiveStart());
-        assertEquals(480, result.getActualWorkMinutes());
-        assertEquals(0, result.getOvertimeMinutes());
+    @ParameterizedTest
+    @MethodSource("clockInCases")
+    @DisplayName("開始時刻の境界値：9:00以前は9:00丸め、9:00より後は打刻通りになること")
+    void testEffectiveStart(LocalDateTime clockIn, LocalDateTime expectedStart) {
+        TimecardResult result = service.calculate(clockIn, dt(30, 18, 0), 60);
+        assertEquals(expectedStart, result.getEffectiveStart());
     }
 
-    @Test
-    @DisplayName("遅刻（9:15出勤）の場合、打刻時刻がそのまま開始時刻になること")
-    void testLateClockIn() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 15);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 18, 0);
-
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
-
-        assertEquals(LocalDateTime.of(2026, 12, 30, 9, 15), result.getEffectiveStart());
-        assertEquals(465, result.getActualWorkMinutes());
-        assertEquals(0, result.getOvertimeMinutes());
+    static Stream<Arguments> clockInCases() {
+        return Stream.of(
+                Arguments.of(dt(30, 8, 59), dt(30, 9, 0)),
+                Arguments.of(dt(30, 9, 0), dt(30, 9, 0)),
+                Arguments.of(dt(30, 9, 1), dt(30, 9, 1)),
+                Arguments.of(dt(30, 10, 0), dt(30, 10, 0))
+        );
     }
 
-    @Test
-    @DisplayName("早退（17:30退勤）の場合、打刻時刻がそのまま終了時刻になること")
-    void testEarlyClockOut() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 0);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 17, 30);
-
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
-
-        assertEquals(LocalDateTime.of(2026, 12, 30, 17, 30), result.getEffectiveEnd());
-        assertEquals(450, result.getActualWorkMinutes());
-        assertEquals(0, result.getOvertimeMinutes());
+    @ParameterizedTest
+    @MethodSource("clockOutCases")
+    @DisplayName("終了時刻の境界値：18:00以前は打刻通り、18:00以降は15分単位で切り捨てられること")
+    void testEffectiveEnd(LocalDateTime clockOut, LocalDateTime expectedEnd) {
+        TimecardResult result = service.calculate(dt(30, 9, 0), clockOut, 60);
+        assertEquals(expectedEnd, result.getEffectiveEnd());
     }
 
-    @Test
-    @DisplayName("残業15分未満（18:14退勤）の場合、18:00に切り捨てられること")
-    void testOvertimeLessThan15MinutesTruncated() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 0);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 18, 14);
-
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
-
-        assertEquals(LocalDateTime.of(2026, 12, 30, 18, 0), result.getEffectiveEnd());
-        assertEquals(480, result.getActualWorkMinutes());
-        assertEquals(0, result.getOvertimeMinutes());
+    static Stream<Arguments> clockOutCases() {
+        return Stream.of(
+                Arguments.of(dt(30, 17, 59), dt(30, 17, 59)),
+                Arguments.of(dt(30, 18, 0), dt(30, 18, 0)),
+                Arguments.of(dt(30, 18, 1), dt(30, 18, 0)),
+                Arguments.of(dt(30, 18, 14), dt(30, 18, 0)),
+                Arguments.of(dt(30, 18, 15), dt(30, 18, 15)),
+                Arguments.of(dt(30, 18, 29), dt(30, 18, 15)),
+                Arguments.of(dt(30, 18, 30), dt(30, 18, 30)),
+                Arguments.of(dt(30, 18, 44), dt(30, 18, 30)),
+                Arguments.of(dt(30, 18, 45), dt(30, 18, 45)),
+                Arguments.of(dt(30, 18, 59), dt(30, 18, 45)),
+                Arguments.of(dt(30, 19, 0), dt(30, 19, 0))
+        );
     }
 
-    @Test
-    @DisplayName("残業15分以上30分未満（18:29退勤）の場合、18:15に切り捨てられ残業15分になること")
-    void testOvertime15MinutesBoundary() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 0);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 18, 29);
+    @ParameterizedTest
+    @MethodSource("workTimeCases")
+    @DisplayName("実働時間・残業時間の計算および境界値（479分/480分/481分・下限0分）")
+    void testWorkMinutes(LocalDateTime clockIn, LocalDateTime clockOut, int breakMinutes,
+                         long expectedActual, long expectedOvertime) {
+        TimecardResult result = service.calculate(clockIn, clockOut, breakMinutes);
+        assertAll(
+                () -> assertEquals(expectedActual, result.getActualWorkMinutes()),
+                () -> assertEquals(expectedOvertime, result.getOvertimeMinutes())
+        );
+    }
 
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
-
-        assertEquals(LocalDateTime.of(2026, 12, 30, 18, 15), result.getEffectiveEnd());
-        assertEquals(495, result.getActualWorkMinutes());
-        assertEquals(15, result.getOvertimeMinutes());
+    static Stream<Arguments> workTimeCases() {
+        return Stream.of(
+                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 60, 480L, 0L),   // 定時ぴったり
+                Arguments.of(dt(30, 9, 1), dt(30, 18, 0), 60, 479L, 0L),   // 479分（残業なし）
+                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 59, 481L, 1L),   // 481分（残業1分）
+                Arguments.of(dt(30, 9, 0), dt(30, 18, 15), 60, 495L, 15L), // 残業15分
+                Arguments.of(dt(30, 10, 0), dt(30, 18, 30), 60, 450L, 0L), // 遅刻＋18時以降退勤（残業0）
+                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 0, 540L, 60L),   // 休憩なし
+                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 600, 0L, 0L),    // 休憩超過（0分ガード）
+                Arguments.of(dt(30, 12, 0), dt(30, 12, 0), 0, 0L, 0L)      // 出退勤同時刻
+        );
     }
 
     @Test
     @DisplayName("秒・ナノ秒は切り捨てられて計算されること")
-    void testSecondsAndNanosIgnored() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 0, 59, 999);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 18, 15, 59, 999);
+    void testTruncateSecondsAndNanos() {
+        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 0, 59, 999_999_999);
+        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 18, 15, 59, 999_999_999);
 
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
+        TimecardResult result = service.calculate(clockIn, clockOut, 60);
 
-        assertEquals(LocalDateTime.of(2026, 12, 30, 9, 0), result.getEffectiveStart());
-        assertEquals(LocalDateTime.of(2026, 12, 30, 18, 15), result.getEffectiveEnd());
-        assertEquals(495, result.getActualWorkMinutes());
-        assertEquals(15, result.getOvertimeMinutes());
-    }
-
-    @Test
-    @DisplayName("休憩時間が勤務時間を超える場合、実働時間はマイナスにならず0分になること")
-    void testBreakExceedsWorkTimeReturnsZero() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 9, 0);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 9, 30);
-
-        TimecardResult result = timecardService.calculate(clockIn, clockOut, 60);
-
-        assertEquals(0, result.getActualWorkMinutes());
-        assertEquals(0, result.getOvertimeMinutes());
-    }
-
-    @Test
-    @DisplayName("退勤日時が出勤日時より前の場合、IllegalArgumentExceptionがスローされること")
-    void testClockOutBeforeClockInThrowsException() {
-        LocalDateTime clockIn = LocalDateTime.of(2026, 12, 30, 18, 0);
-        LocalDateTime clockOut = LocalDateTime.of(2026, 12, 30, 9, 0);
-
-        IllegalArgumentException exception = assertThrows(
-            IllegalArgumentException.class,
-            () -> timecardService.calculate(clockIn, clockOut, 60)
+        assertAll(
+                () -> assertEquals(dt(30, 9, 0), result.getEffectiveStart()),
+                () -> assertEquals(dt(30, 18, 15), result.getEffectiveEnd()),
+                () -> assertEquals(495L, result.getActualWorkMinutes()),
+                () -> assertEquals(15L, result.getOvertimeMinutes())
         );
-        assertEquals("退勤日時は出勤日時より後にしてください", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("異常系：null・逆転入力・負の休憩時間・日付またぎはIllegalArgumentExceptionになること")
+    void testInvalidInputs() {
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(null, dt(30, 18, 0), 60)),
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 9, 0), null, 60)),
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 9, 0), dt(30, 18, 0), -1)),
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 18, 0), dt(30, 9, 0), 60)),
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 17, 0), dt(31, 1, 0), 60))
+        );
     }
 }
