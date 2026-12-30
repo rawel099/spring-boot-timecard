@@ -49,8 +49,16 @@ public class TimecardService {
             effectiveEnd = out;
         }
 
-        // 4. 実働時間と残業時間の計算
+        // 4. 拘束時間に対する法定最低休憩時間のチェック（労基法第34条ベース）
         long totalMinutes = Duration.between(effectiveStart, effectiveEnd).toMinutes();
+        if (totalMinutes > 480 && breakMinutes < 60) {
+            throw new IllegalArgumentException("勤務時間が8時間を超える場合、休憩時間は60分以上必要です");
+        }
+        if (totalMinutes > 360 && breakMinutes < 45) {
+            throw new IllegalArgumentException("勤務時間が6時間を超える場合、休憩時間は45分以上必要です");
+        }
+
+        // 5. 実働時間と残業時間の計算
         long actualWorkMinutes = Math.max(0, totalMinutes - breakMinutes);
         long overtimeMinutes = Math.max(0, actualWorkMinutes - STANDARD_WORK_MINUTES);
 

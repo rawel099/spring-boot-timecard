@@ -68,7 +68,7 @@ class TimecardServiceTest {
 
     @ParameterizedTest
     @MethodSource("workTimeCases")
-    @DisplayName("実働時間・残業時間の計算および境界値（479分/480分/481分・下限0分）")
+    @DisplayName("実働時間・残業時間の計算および境界値（休憩ルール適用後）")
     void testWorkMinutes(LocalDateTime clockIn, LocalDateTime clockOut, int breakMinutes,
                          long expectedActual, long expectedOvertime) {
         TimecardResult result = service.calculate(clockIn, clockOut, breakMinutes);
@@ -80,12 +80,14 @@ class TimecardServiceTest {
 
     static Stream<Arguments> workTimeCases() {
         return Stream.of(
-                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 60, 480L, 0L),   // 定時ぴったり
+                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 60, 480L, 0L),   // 定時ぴったり（拘束540分・休憩60分）
                 Arguments.of(dt(30, 9, 1), dt(30, 18, 0), 60, 479L, 0L),   // 479分（残業なし）
-                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 59, 481L, 1L),   // 481分（残業1分）
                 Arguments.of(dt(30, 9, 0), dt(30, 18, 15), 60, 495L, 15L), // 残業15分
                 Arguments.of(dt(30, 10, 0), dt(30, 18, 30), 60, 450L, 0L), // 遅刻＋18時以降退勤（残業0）
-                Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 0, 540L, 60L),   // 休憩なし
+                Arguments.of(dt(30, 9, 0), dt(30, 15, 0), 0, 360L, 0L),    // 拘束360分（6時間ちょうど）：休憩0分OK
+                Arguments.of(dt(30, 9, 0), dt(30, 15, 1), 45, 316L, 0L),   // 拘束361分（6時間超）：休憩45分でOK
+                Arguments.of(dt(30, 9, 0), dt(30, 17, 0), 45, 435L, 0L),   // 拘束480分（8時間ちょうど）：休憩45分でOK
+                Arguments.of(dt(30, 9, 0), dt(30, 17, 1), 60, 421L, 0L),   // 拘束481分（8時間超）：休憩60分でOK
                 Arguments.of(dt(30, 9, 0), dt(30, 18, 0), 600, 0L, 0L),    // 休憩超過（0分ガード）
                 Arguments.of(dt(30, 12, 0), dt(30, 12, 0), 0, 0L, 0L)      // 出退勤同時刻
         );
@@ -108,14 +110,17 @@ class TimecardServiceTest {
     }
 
     @Test
-    @DisplayName("異常系：null・逆転入力・負の休憩時間・日付またぎはIllegalArgumentExceptionになること")
+    @DisplayName("異常系：null・逆転入力・負の休憩時間・日付またぎ・法定休憩不足はIllegalArgumentExceptionになること")
     void testInvalidInputs() {
         assertAll(
                 () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(null, dt(30, 18, 0), 60)),
                 () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 9, 0), null, 60)),
                 () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 9, 0), dt(30, 18, 0), -1)),
                 () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 18, 0), dt(30, 9, 0), 60)),
-                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 17, 0), dt(31, 1, 0), 60))
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 17, 0), dt(31, 1, 0), 60)),
+                // 法定休憩時間の境界値違反（6時間超で44分、8時間超で59分）
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 9, 0), dt(30, 15, 1), 44)),
+                () -> assertThrows(IllegalArgumentException.class, () -> service.calculate(dt(30, 9, 0), dt(30, 17, 1), 59))
         );
     }
 }
