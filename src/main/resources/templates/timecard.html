@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>タイムカードもどき</title>
+</head>
+<body>
+    <h1>タイムカード計算（定時 9:00〜18:00 / 15分単位）</h1>
+
+    <p th:if="${errorMessage}" th:text="${errorMessage}" style="color: red;"></p>
+
+    <form th:action="@{/timecard}" th:object="${timecardForm}" method="post">
+        <div>
+            <label>出勤日時：</label>
+            <input type="datetime-local" th:field="*{clockIn}" />
+            <span th:if="${#fields.hasErrors('clockIn')}" th:errors="*{clockIn}" style="color: red;"></span>
+        </div>
+        <div>
+            <label>退勤日時：</label>
+            <input type="datetime-local" th:field="*{clockOut}" />
+            <span th:if="${#fields.hasErrors('clockOut')}" th:errors="*{clockOut}" style="color: red;"></span>
+        </div>
+        <div>
+            <label>休憩時間（分）：</label>
+            <input type="number" th:field="*{breakMinutes}" />
+            <span th:if="${#fields.hasErrors('breakMinutes')}" th:errors="*{breakMinutes}" style="color: red;"></span>
+        </div>
+        <button type="submit">計算する</button>
+    </form>
+
+    <div th:if="${result != null}" style="margin-top: 20px; border: 1px solid #ccc; padding: 10px;">
+        <h2>計算結果</h2>
+        <p>計算上の開始時刻：<span th:text="${#temporals.format(result.effectiveStart, 'yyyy/MM/dd HH:mm')}"></span></p>
+        <p>計算上の終了時刻：<span th:text="${#temporals.format(result.effectiveEnd, 'yyyy/MM/dd HH:mm')}"></span></p>
+        <p>実働時間：<strong th:text="${result.actualWorkMinutes}"></strong> 分</p>
+        <p>残業時間：<strong th:text="${result.overtimeMinutes}"></strong> 分</p>
+    </div>
+</body>
+</html>
